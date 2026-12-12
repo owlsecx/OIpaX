@@ -1,0 +1,14 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OIpaX
+GenericName=Offline FreeIPA / IdM Config Auditor
+Comment=Offline FreeIPA / Identity-Management configuration auditor — IPA config, HBAC/sudo, 389-ds & replication, Dogtag CA, httpd/sessions, secrets; CWE/ATT&CK, A–F grade & SARIF
+Exec=OIpaX
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=OScan;
+Keywords=OIpaX;owlsec;freeipa;idm;ipa;389ds;dogtag;hbac;kerberos;audit;
+StartupNotify=true
