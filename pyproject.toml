@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oipax"
-version = "1.0.0"
+version = "1.0"
 description = "Offline FreeIPA / IdM configuration auditor — IPA config, users/services, HBAC/sudo & password policy, 389-ds (dse.ldif) & replication, Dogtag CA (CS.cfg), httpd/sessions & secret file perms with CWE/ATT&CK, A–F grade and SARIF export"
 readme = "README.md"
 requires-python = ">=3.8"
