@@ -8,7 +8,7 @@ version = "1.0"
 description = "Offline FreeIPA / IdM configuration auditor — IPA config, users/services, HBAC/sudo & password policy, 389-ds (dse.ldif) & replication, Dogtag CA (CS.cfg), httpd/sessions & secret file perms with CWE/ATT&CK, A–F grade and SARIF export"
 readme = "README.md"
 requires-python = ">=3.8"
-license = { text = "GPL-3.0" }
+license = { text = "GPL-3.0-only" }
 authors = [{ name = "khaled.s.haddad" }]
 keywords = ["freeipa", "idm", "ipa", "389-ds", "dogtag", "hbac", "kerberos", "audit", "sarif", "owlsec"]
 classifiers = [
