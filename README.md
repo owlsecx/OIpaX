@@ -4,17 +4,17 @@
 IPA config · HBAC / sudo · 389-ds & replication · Dogtag CA · httpd / sessions · secret perms</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OScan-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OScan"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3.8+"/>
-  <img src="https://img.shields.io/badge/Deps-stdlib%20only-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps stdlib only"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OScan-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Deps-stdlib%20only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OIpaX/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OIpaX/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -35,7 +35,7 @@ password policy, the backing 389 Directory Server (`dse.ldif`) and replication
 agreements, the Dogtag CA (`CS.cfg`) and certificate profiles, the httpd and
 session configuration and key/secret file permissions — following `--root` for
 an extracted filesystem. Each finding maps to a CWE and a MITRE ATT&CK
-technique, is scored into an A–F grade, and can be exported as TXT / Markdown /
+technique, is scored into an A–F grade, and can be exported as HTML / TXT / Markdown /
 JSON / CSV / SARIF. It ships hardened templates and a read-only collection guide
 (the exact commands that produce its inputs). Strictly offline and read-only.
 
@@ -62,10 +62,13 @@ read-only commands to collect the evidence — without logging into the IdM.
 - **Secrets** — key / secret file permissions
 - **Framework mapping** — CWE + MITRE ATT&CK, severity, A–F grade
 - `--root`-aware discovery for extracted filesystem trees
-- **Exports** — TXT / Markdown / JSON / CSV / SARIF, `--fail-on` CI gate
+- **Exports** — HTML / TXT / Markdown / JSON / CSV / SARIF, `--fail-on` CI gate
 - **Hardened templates** and a read-only **collection guide**
 - **Self-test** (`--demo`) with a generated insecure deployment
 - Interactive menu-driven TUI and a full non-interactive CLI
+- **Accepted findings** — a JSON list with reason and end date keeps known exceptions out of the score
+- **Comparison** — what is new and what was resolved since an earlier report
+- **No false A** — a file without any FreeIPA / IdM setting is refused instead of graded
 
 ---
 
@@ -80,7 +83,7 @@ read-only commands to collect the evidence — without logging into the IdM.
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OIpaX` from the
-[v1.0 release](https://github.com/owlsecx/OIpaX/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OIpaX/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OIpaX
@@ -108,7 +111,25 @@ OIpaX --as ipa:/etc/ipa/default.conf --label prod
 OIpaX --scan -f sarif -o out.sarif --fail-on high  # CI gate
 OIpaX --template | --collect-guide               # hardening & evidence commands
 OIpaX --explain IPA-001 | --list-rules | --version
+OIpaX --root ./image -o report.html                # the file name decides the format
+OIpaX --root ./image --accept accepted.json        # known exceptions, see below
+OIpaX --root ./image --baseline old.json           # new and resolved findings
+OIpaX --compare old.json new.json -o diff.html     # two saved reports
 ```
+
+Exit codes: `0` done, `1` error or a file that is not a FreeIPA / IdM configuration, `2` the
+`--fail-on` level was reached (with a comparison: by a new finding), `3` the self-test failed.
+
+### Accepted findings
+
+```json
+[
+  {"rule": "OIPA-001", "where": "*", "reason": "decided by the team", "expires": "2027-06-30"}
+]
+```
+
+`where` is compared with the file, `file:line`, the target and the evidence of a finding and may
+use `*` and `?`; `expires` is optional. Accepted findings leave the score but stay listed.
 
 `--help` lists every option.
 
@@ -155,6 +176,13 @@ oipax/path_helpers.py
 oipax/rendering.py
 oipax/rule_catalogue.py
 oipax/save_clipboard.py
+oipax/accepted.py
+oipax/compare.py
+oipax/html_report.py
+oipax/htmlkit.py
+oipax/interrupt.py
+oipax/presence.py
+oipax/recognise.py
 oipax/ui_primitives.py
 ```
 

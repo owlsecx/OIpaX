@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .presence import path_exists, path_is_file
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -34,7 +35,7 @@ class Bundle:
             return None
 
     def add(self, p: Path, kind: Optional[str] = None) -> Optional[str]:
-        key = str(p.resolve()) if p.exists() else str(p)
+        key = str(p.resolve()) if path_exists(p) else str(p)
         if key in self._seen:
             return None
         self._seen.add(key)
@@ -56,7 +57,7 @@ class Bundle:
                 if n >= max_files:
                     return n
                 p = Path(dp) / f
-                if p.is_file() and not f.startswith(".") and p.suffix.lower() not in (".gz", ".p12", ".db", ".key",
+                if path_is_file(p) and not f.startswith(".") and p.suffix.lower() not in (".gz", ".p12", ".db", ".key",
                                                                                       ".pem", ".crt", ".keytab"):
                     if self.add(p):
                         n += 1
@@ -101,10 +102,10 @@ def load_root(b: Bundle, base: Path, max_profiles: int = 200) -> int:
         if kind == "profile":
             hits = hits[:max_profiles]
         for p in hits:
-            if p.is_file() and b.add(p, kind):
+            if path_is_file(p) and b.add(p, kind):
                 n += 1
     for pat, cls in _SENSITIVE:
         for p in sorted(base.glob(pat)):
-            if p.is_file():
+            if path_is_file(p):
                 b.perm_targets.append((p, cls))
     return n

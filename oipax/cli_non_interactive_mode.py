@@ -1,5 +1,19 @@
 from __future__ import annotations
 
+from .accepted import apply_accepted, load_accepted
+from .compare import DIFF_FORMATS, compare_reports, load_report, render_diff
+from .colour_design_system import _strip_ansi
+
+
+
+
+
+
+from .recognise import known_only
+from .presence import denied_notes
+import contextlib
+from .presence import path_is_dir, path_is_file
+from typing import Any, Dict, List, Optional, Tuple
 import argparse
 import csv
 import io
@@ -41,6 +55,8 @@ examples:
   OIpaX --collect-guide | --list-rules --format md | --explain OIPA-001 | --template dse
   OIpaX --demo                                           self-test (exit 3 if a detection is missed)
 
+  OIpaX … -o report.html --accept accepted.json      known exceptions stay out of the score
+  OIpaX … --baseline old.json                        what is new, what was resolved
 exit codes: 0 ok · 1 error · 2 --fail-on threshold reached · 3 demo self-test failed
 """
 
@@ -82,6 +98,30 @@ def _list_rules_text(fmt: str) -> str:
                  ("  [" + " ".join(x for x in (r["cwe"], r["mitre"]) if x) + "]" if r["cwe"] or r["mitre"] else ""))
     return "\n".join(L)
 
+def audit_given(b: Bundle, files: List[Path]) -> Dict[str, Any]:
+    """Add the named files to the bundle and audit it."""
+    for p in files:
+        b.add(p)
+    return audit_bundles([b])
+
+
+def _show_diff(diff: Dict[str, Any], fmt: str, args: argparse.Namespace) -> int:
+    """Print or save a comparison; --fail-on looks at the new findings."""
+    if fmt not in DIFF_FORMATS:
+        print(f"[ERROR] a comparison cannot be written as {fmt}", file=sys.stderr)
+        return 1
+    rc = 0
+    if fmt != "txt" or args.output:
+        rc = _emit(DIFF_FORMATS[fmt](diff), args.output)
+    else:
+        render_diff(diff)
+    floor = args.fail_on or CONFIG.get("fail_on", "none")
+    if floor != "none" and any(sev_at_least(f["severity"], floor) for f in diff["added"]):
+        print(f"[FAIL] new finding at or above --fail-on '{floor}'", file=sys.stderr)
+        return 2
+    return rc
+
+
 def cli_main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="OIpaX", epilog=_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -101,7 +141,13 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--sarif", action="store_true", help="shortcut for --format sarif")
     parser.add_argument("--md", action="store_true", help="shortcut for --format md")
     parser.add_argument("--csv", action="store_true", help="shortcut for --format csv")
-    parser.add_argument("-o", "--output", help="write report to file")
+    parser.add_argument("--html", action="store_true", help="shortcut for --format html")
+    parser.add_argument("-o", "--output", metavar="FILE",
+                        help="write the report to a file; its ending decides the format")
+    parser.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    parser.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     parser.add_argument("--no-perms", action="store_true", help="skip key / secret file permission checks")
     parser.add_argument("--show-secrets", action="store_true", help="do not mask secrets in output")
     parser.add_argument("--list-rules", action="store_true", help="print the rule catalogue")
@@ -122,8 +168,15 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
         CONFIG["check_perms"] = False
     if args.show_secrets:
         CONFIG["show_secrets"] = True
-    fmt = ("json" if args.json else "sarif" if args.sarif else "md" if args.md else
-           "csv" if args.csv else (args.format or "txt"))
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = next((k for k in EXPORTERS if k != "txt" and getattr(args, k, False)), "") or args.format or (
+        by_name if by_name in EXPORTERS else "txt")
+    if args.compare:
+        try:
+            return _show_diff(compare_reports(*map(load_report, args.compare)), fmt, args)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
 
     if args.list_rules:
         return _emit(_list_rules_text(fmt), args.output)
@@ -138,51 +191,84 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if args.collect_guide:
         return _emit(COLLECT_GUIDE, args.output)
     if args.demo:
-        return run_demo(verbose=not args.quiet)
+        if fmt != "txt":
+            print("[ERROR] --demo writes plain text only", file=sys.stderr)
+            return 1
+        if not args.output:
+            return run_demo(verbose=not args.quiet)
+        with contextlib.redirect_stdout(io.StringIO()) as shown_text:
+            rc = run_demo(verbose=not args.quiet)
+        return _emit(_strip_ansi(shown_text.getvalue()), args.output) or rc
 
-    if args.root and not Path(args.root).expanduser().is_dir():
+    if args.root and not path_is_dir(Path(args.root).expanduser()):
         print(f"[ERROR] --root is not a directory: {args.root}", file=sys.stderr)
         return 1
     ctx = Ctx(args.root)
     label = args.label or (str(ctx.root) if ctx.root else ("localhost" if args.scan else "inputs"))
     b = Bundle(ctx, label)
-    if args.root or args.scan:
+    if args.scan or args.root:
         load_root(b, ctx.root if ctx.root else Path("/"))
     for d in args.exports or []:
         p = Path(d).expanduser()
-        if not p.is_dir():
+        if not path_is_dir(p):
             print(f"[ERROR] exports directory not found: {d}", file=sys.stderr)
             return 1
         b.add_dir(p)
+    given: List[Path] = []
     for f in args.input or []:
         p = Path(f).expanduser()
-        if p.is_dir():
+        if path_is_dir(p):
             b.add_dir(p)
-        elif p.is_file():
-            b.add(p)
+        elif path_is_file(p):
+            given.append(p)
         else:
             print(f"[ERROR] not found: {f}", file=sys.stderr)
             return 1
     for spec in args.forced or []:
         kind, _, f = spec.partition(":")
-        if kind not in KINDS or not Path(f).expanduser().is_file():
+        if kind not in KINDS or not path_is_file(Path(f).expanduser()):
             print(f"[ERROR] bad --as value (KIND:FILE): {spec}", file=sys.stderr)
             return 1
         b.add(Path(f).expanduser(), kind)
-    if not any(b.inputs.values()) and not b.perm_targets:
+    if not any(b.inputs.values()) and not b.perm_targets and not given:
         if args.root or args.scan or args.exports or args.input or args.forced:
             print("[!] no FreeIPA / IdM inputs recognised", file=sys.stderr)
             return 1
         parser.print_help()
         return 0
 
-    result = audit_bundles([b])
+    named = {str(p) for p in list(given)}
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+    skipped: List[Tuple[Path, str]] = []
+    given = known_only(given, skipped)
+    for p, why in skipped:
+        print(("[ERROR] " if str(p) in named else "[!] skipped, ") + f"not graded: {p} ({why})", file=sys.stderr)
+    if not (given or any(b.inputs.values()) or b.perm_targets):
+        return 1
+    result = audit_given(b, given)
+    if not result["reports"]:
+        print("[ERROR] nothing to audit", file=sys.stderr)
+        return 1
+    if accepted:
+        result = apply_accepted(result, accepted)
+    result["notes"] = (result.get("notes") or []) + denied_notes()
     min_sev = args.min_severity or CONFIG.get("min_severity", "info")
-    shown = filter_min(result, min_sev)
-
-    rc = 0
+    shown = dict(filter_min(result, min_sev), min_severity=min_sev)
+    if args.baseline:
+        try:
+            return _show_diff(compare_reports(load_report(args.baseline), shown), fmt, args)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+    rc = 1 if any(str(p) in named for p, _ in skipped) else 0
     if fmt != "txt" or args.output:
-        rc = _emit(EXPORTERS[fmt][0](shown), args.output)
+        rc = _emit(EXPORTERS[fmt][0](shown), args.output) or rc
     else:
         render_result(shown, verbose=not args.quiet)
     fail_on = args.fail_on or CONFIG.get("fail_on", "none")
